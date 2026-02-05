@@ -1,3 +1,4 @@
+use acp_thread::DEFAULT_THREAD_TITLE;
 use crate::{RemoveHistory, RemoveSelectedThread};
 use assistant_text_thread::{SavedTextThreadMetadata, TextThreadStore};
 use chrono::{Datelike, Local, NaiveDate, TimeDelta, Utc};
@@ -15,7 +16,7 @@ use ui::{
     prelude::*,
 };
 
-const DEFAULT_TITLE: &SharedString = &SharedString::new_static("New Thread");
+const DEFAULT_TITLE: &SharedString = &SharedString::new_static(DEFAULT_THREAD_TITLE);
 
 fn thread_title(entry: &SavedTextThreadMetadata) -> &SharedString {
     if entry.title.is_empty() {

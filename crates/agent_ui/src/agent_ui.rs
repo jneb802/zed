@@ -206,6 +206,23 @@ pub enum ExternalAgent {
 }
 
 impl ExternalAgent {
+    /// Create an ExternalAgent variant from an agent name string.
+    ///
+    /// This is used for routing history entries to the correct agent based
+    /// on the stored agent_name field in the database.
+    pub fn from_agent_name(name: &str) -> Self {
+        let name_lower = name.to_lowercase();
+        match name_lower.as_str() {
+            "zed" => Self::NativeAgent,
+            "gemini" | "gemini cli" => Self::Gemini,
+            "claude" | "claude code" | "claude-code" => Self::ClaudeCode,
+            "codex" | "codex cli" => Self::Codex,
+            _ => Self::Custom {
+                name: name.to_string().into(),
+            },
+        }
+    }
+
     pub fn server(
         &self,
         fs: Arc<dyn fs::Fs>,
@@ -218,6 +235,19 @@ impl ExternalAgent {
             Self::NativeAgent => Rc::new(agent::NativeAgentServer::new(fs, thread_store)),
             Self::Custom { name } => Rc::new(agent_servers::CustomAgentServer::new(name.clone())),
         }
+    }
+}
+
+/// Get the icon for an agent based on its name.
+///
+/// This is used for displaying agent icons in history entries.
+pub fn icon_for_agent_name(agent_name: Option<&str>) -> ::ui::IconName {
+    match agent_name.map(|name| name.to_ascii_lowercase()).as_deref() {
+        Some("zed") => ::ui::IconName::AiZed,
+        Some("gemini") | Some("gemini cli") => ::ui::IconName::AiGemini,
+        Some("claude") | Some("claude code") | Some("claude-code") => ::ui::IconName::AiClaude,
+        Some("codex") | Some("codex cli") => ::ui::IconName::AiOpenAi,
+        _ => ::ui::IconName::Sparkle,
     }
 }
 

@@ -900,7 +900,7 @@ fn handle_open_request(request: OpenRequest, app_state: Arc<AppState>, cx: &mut 
 
                     thread_store
                         .update(&mut cx.clone(), |store, cx| {
-                            store.save_thread(save_session_id.clone(), db_thread, cx)
+                            store.save_thread(save_session_id.clone(), db_thread, None, None, None, cx)
                         })
                         .await?;
 
@@ -910,6 +910,7 @@ fn handle_open_request(request: OpenRequest, app_state: Arc<AppState>, cx: &mut 
                         title: Some(format!("🔗 {}", response.title).into()),
                         updated_at: Some(chrono::Utc::now()),
                         meta: None,
+                        agent_name: Some(agent::ZED_AGENT_NAME.into()),
                     };
 
                     workspace.update(cx, |workspace, window, cx| {

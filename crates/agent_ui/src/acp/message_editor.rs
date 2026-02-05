@@ -10,7 +10,7 @@ use crate::{
         Mention, MentionImage, MentionSet, insert_crease_for_mention, paste_images_as_context,
     },
 };
-use acp_thread::{AgentSessionInfo, MentionUri};
+use acp_thread::{AgentSessionInfo, DEFAULT_THREAD_TITLE, MentionUri};
 use agent::ThreadStore;
 use agent_client_protocol as acp;
 use anyhow::{Result, anyhow};
@@ -300,7 +300,7 @@ impl MessageEditor {
             .title
             .clone()
             .filter(|title| !title.is_empty())
-            .unwrap_or_else(|| SharedString::new_static("New Thread"));
+            .unwrap_or_else(|| SharedString::new_static(DEFAULT_THREAD_TITLE));
         let uri = MentionUri::Thread {
             id: thread.session_id,
             name: thread_title.to_string(),
@@ -2428,6 +2428,7 @@ mod tests {
             title: Some("Previous Conversation".into()),
             updated_at: Some(chrono::Utc::now()),
             meta: None,
+            agent_name: Some(agent::ZED_AGENT_NAME.into()),
         };
 
         let message_editor = cx.update(|window, cx| {
@@ -2508,6 +2509,7 @@ mod tests {
             title: Some("Previous Conversation".into()),
             updated_at: Some(chrono::Utc::now()),
             meta: None,
+            agent_name: Some(agent::ZED_AGENT_NAME.into()),
         };
 
         let message_editor = cx.update(|window, cx| {

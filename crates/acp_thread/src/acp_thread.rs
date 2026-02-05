@@ -5,6 +5,9 @@ mod terminal;
 
 use agent_settings::AgentSettings;
 
+/// Default title for new threads before they have a real title.
+pub const DEFAULT_THREAD_TITLE: &str = "New Thread";
+
 /// Key used in ACP ToolCall meta to store the tool's programmatic name.
 /// This is a workaround since ACP's ToolCall doesn't have a dedicated name field.
 pub const TOOL_NAME_META_KEY: &str = "tool_name";
@@ -3899,6 +3902,10 @@ mod tests {
 
     impl AgentConnection for FakeAgentConnection {
         fn telemetry_id(&self) -> SharedString {
+            "fake".into()
+        }
+
+        fn agent_name(&self) -> SharedString {
             "fake".into()
         }
 

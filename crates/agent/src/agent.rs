@@ -850,7 +850,10 @@ impl NativeAgent {
                 return;
             };
             let db_thread = db_thread.await;
-            database.save_thread(id, db_thread).await.log_err();
+            database
+                .save_thread(id, db_thread, ZED_AGENT_NAME, None, None)
+                .await
+                .log_err();
             thread_store.update(cx, |store, cx| store.reload(cx));
         });
     }
@@ -1206,9 +1209,16 @@ impl acp_thread::AgentModelSelector for NativeAgentModelSelector {
     }
 }
 
+/// Agent name for the native Zed agent, used for database storage and UI routing.
+pub const ZED_AGENT_NAME: &str = "zed";
+
 impl acp_thread::AgentConnection for NativeAgentConnection {
+    fn agent_name(&self) -> SharedString {
+        ZED_AGENT_NAME.into()
+    }
+
     fn telemetry_id(&self) -> SharedString {
-        "zed".into()
+        ZED_AGENT_NAME.into()
     }
 
     fn new_thread(
@@ -1431,6 +1441,7 @@ impl NativeAgentSessionList {
             title: Some(entry.title),
             updated_at: Some(entry.updated_at),
             meta: None,
+            agent_name: Some(entry.agent_name),
         }
     }
 

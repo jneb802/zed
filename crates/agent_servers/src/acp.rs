@@ -133,6 +133,7 @@ impl AgentSessionList for AcpSessionList {
                                 .map(|dt| dt.with_timezone(&chrono::Utc))
                         }),
                         meta: s.meta,
+                        agent_name: None,
                     })
                     .collect(),
                 next_cursor: response.next_cursor,
@@ -361,6 +362,10 @@ impl Drop for AcpConnection {
 }
 
 impl AgentConnection for AcpConnection {
+    fn agent_name(&self) -> SharedString {
+        self.server_name.clone()
+    }
+
     fn telemetry_id(&self) -> SharedString {
         self.telemetry_id.clone()
     }

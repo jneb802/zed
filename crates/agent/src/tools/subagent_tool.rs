@@ -545,6 +545,10 @@ impl AgentConnection for SubagentDisplayConnection {
         "subagent".into()
     }
 
+    fn agent_name(&self) -> SharedString {
+        "subagent".into()
+    }
+
     fn auth_methods(&self) -> &[acp::AuthMethod] {
         &[]
     }

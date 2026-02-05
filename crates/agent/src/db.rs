@@ -23,12 +23,69 @@ pub type DbMessage = crate::Message;
 pub type DbSummary = crate::legacy_thread::DetailedSummaryState;
 pub type DbLanguageModel = crate::legacy_thread::SerializedLanguageModel;
 
+/// Agent name for the native Zed agent.
+pub const ZED_AGENT_NAME: &str = "zed";
+
+/// Type-safe identification of which agent created a thread.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AgentIdentity {
+    /// The native Zed agent.
+    Zed,
+    /// An external agent (Claude Code, Gemini, Codex, etc.).
+    External(SharedString),
+}
+
+impl AgentIdentity {
+    /// Create an AgentIdentity from an agent name string.
+    pub fn from_name(name: &str) -> Self {
+        if name == ZED_AGENT_NAME {
+            Self::Zed
+        } else {
+            Self::External(name.to_string().into())
+        }
+    }
+
+    /// Get the agent name as a string.
+    pub fn name(&self) -> SharedString {
+        match self {
+            Self::Zed => ZED_AGENT_NAME.into(),
+            Self::External(name) => name.clone(),
+        }
+    }
+
+    /// Get a display name for the agent (with proper capitalization).
+    pub fn display_name(&self) -> SharedString {
+        match self {
+            Self::Zed => "Zed".into(),
+            Self::External(name) => name.clone(),
+        }
+    }
+
+    /// Check if this is the native Zed agent.
+    pub fn is_zed(&self) -> bool {
+        matches!(self, Self::Zed)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DbThreadMetadata {
     pub id: acp::SessionId,
     #[serde(alias = "summary")]
     pub title: SharedString,
     pub updated_at: DateTime<Utc>,
+    /// The name of the agent that created this thread.
+    #[serde(default = "default_agent_name")]
+    pub agent_name: SharedString,
+    /// The version of the agent that created this thread (if available).
+    #[serde(default)]
+    pub agent_version: Option<SharedString>,
+    /// Provider ID for the agent (if applicable).
+    #[serde(default)]
+    pub agent_provider_id: Option<SharedString>,
+}
+
+fn default_agent_name() -> SharedString {
+    ZED_AGENT_NAME.into()
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -357,6 +414,9 @@ impl ThreadsDatabase {
         "})?()
         .map_err(|e| anyhow!("Failed to create threads table: {}", e))?;
 
+        // Run migrations for new columns (idempotent)
+        Self::run_migrations(&connection)?;
+
         let db = Self {
             executor,
             connection: Arc::new(Mutex::new(connection)),
@@ -365,10 +425,80 @@ impl ThreadsDatabase {
         Ok(db)
     }
 
+    fn run_migrations(connection: &Connection) -> Result<()> {
+        // Create migrations table if it doesn't exist
+        connection.exec(indoc! {"
+            CREATE TABLE IF NOT EXISTS migrations (
+                id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL UNIQUE,
+                applied_at TEXT NOT NULL
+            )
+        "})?()
+        .map_err(|e| anyhow!("Failed to create migrations table: {}", e))?;
+
+        // Migration 1: Add agent_name column
+        Self::run_migration(connection, "add_agent_name", || {
+            // Try to add the column - ignore error if it already exists
+            let _ = connection.exec(indoc! {"
+                ALTER TABLE threads ADD COLUMN agent_name TEXT NOT NULL DEFAULT 'zed'
+            "})?()?;
+            Ok(())
+        })?;
+
+        // Migration 2: Add agent_version column
+        Self::run_migration(connection, "add_agent_version", || {
+            let _ = connection.exec(indoc! {"
+                ALTER TABLE threads ADD COLUMN agent_version TEXT
+            "})?()?;
+            Ok(())
+        })?;
+
+        // Migration 3: Add agent_provider_id column
+        Self::run_migration(connection, "add_agent_provider_id", || {
+            let _ = connection.exec(indoc! {"
+                ALTER TABLE threads ADD COLUMN agent_provider_id TEXT
+            "})?()?;
+            Ok(())
+        })?;
+
+        Ok(())
+    }
+
+    fn run_migration(
+        connection: &Connection,
+        name: &str,
+        migration_fn: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        // Check if migration has already been applied
+        let mut select = connection.select_bound::<&str, i32>(indoc! {"
+            SELECT COUNT(*) FROM migrations WHERE name = ?
+        "})?;
+        let rows = select(name)?;
+        let count = rows.into_iter().next().unwrap_or(0);
+        if count > 0 {
+            return Ok(());
+        }
+
+        // Run the migration
+        migration_fn()?;
+
+        // Record the migration
+        let now = Utc::now().to_rfc3339();
+        let mut insert = connection.exec_bound::<(&str, &str)>(indoc! {"
+            INSERT INTO migrations (name, applied_at) VALUES (?, ?)
+        "})?;
+        insert((name, now.as_str()))?;
+
+        Ok(())
+    }
+
     fn save_thread_sync(
         connection: &Arc<Mutex<Connection>>,
         id: acp::SessionId,
         thread: DbThread,
+        agent_name: &str,
+        agent_version: Option<&str>,
+        agent_provider_id: Option<&str>,
     ) -> Result<()> {
         const COMPRESSION_LEVEL: i32 = 3;
 
@@ -392,11 +522,30 @@ impl ThreadsDatabase {
         let data_type = DataType::Zstd;
         let data = compressed;
 
-        let mut insert = connection.exec_bound::<(Arc<str>, String, String, DataType, Vec<u8>)>(indoc! {"
-            INSERT OR REPLACE INTO threads (id, summary, updated_at, data_type, data) VALUES (?, ?, ?, ?, ?)
+        let mut insert = connection.exec_bound::<(
+            Arc<str>,
+            String,
+            String,
+            DataType,
+            Vec<u8>,
+            String,
+            Option<String>,
+            Option<String>,
+        )>(indoc! {"
+            INSERT OR REPLACE INTO threads (id, summary, updated_at, data_type, data, agent_name, agent_version, agent_provider_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         "})?;
 
-        insert((id.0, title, updated_at, data_type, data))?;
+        insert((
+            id.0,
+            title,
+            updated_at,
+            data_type,
+            data,
+            agent_name.to_string(),
+            agent_version.map(|s| s.to_string()),
+            agent_provider_id.map(|s| s.to_string()),
+        ))?;
 
         Ok(())
     }
@@ -407,19 +556,32 @@ impl ThreadsDatabase {
         self.executor.spawn(async move {
             let connection = connection.lock();
 
-            let mut select =
-                connection.select_bound::<(), (Arc<str>, String, String)>(indoc! {"
-                SELECT id, summary, updated_at FROM threads ORDER BY updated_at DESC
+            let mut select = connection.select_bound::<
+                (),
+                (
+                    Arc<str>,
+                    String,
+                    String,
+                    Option<String>,
+                    Option<String>,
+                    Option<String>,
+                ),
+            >(indoc! {"
+                SELECT id, summary, updated_at, agent_name, agent_version, agent_provider_id
+                FROM threads ORDER BY updated_at DESC
             "})?;
 
             let rows = select(())?;
             let mut threads = Vec::new();
 
-            for (id, summary, updated_at) in rows {
+            for (id, summary, updated_at, agent_name, agent_version, agent_provider_id) in rows {
                 threads.push(DbThreadMetadata {
                     id: acp::SessionId::new(id),
                     title: summary.into(),
                     updated_at: DateTime::parse_from_rfc3339(&updated_at)?.with_timezone(&Utc),
+                    agent_name: agent_name.unwrap_or_else(|| ZED_AGENT_NAME.to_string()).into(),
+                    agent_version: agent_version.map(Into::into),
+                    agent_provider_id: agent_provider_id.map(Into::into),
                 });
             }
 
@@ -453,11 +615,29 @@ impl ThreadsDatabase {
         })
     }
 
-    pub fn save_thread(&self, id: acp::SessionId, thread: DbThread) -> Task<Result<()>> {
+    pub fn save_thread(
+        &self,
+        id: acp::SessionId,
+        thread: DbThread,
+        agent_name: &str,
+        agent_version: Option<&str>,
+        agent_provider_id: Option<&str>,
+    ) -> Task<Result<()>> {
         let connection = self.connection.clone();
+        let agent_name = agent_name.to_string();
+        let agent_version = agent_version.map(|s| s.to_string());
+        let agent_provider_id = agent_provider_id.map(|s| s.to_string());
 
-        self.executor
-            .spawn(async move { Self::save_thread_sync(&connection, id, thread) })
+        self.executor.spawn(async move {
+            Self::save_thread_sync(
+                &connection,
+                id,
+                thread,
+                &agent_name,
+                agent_version.as_deref(),
+                agent_provider_id.as_deref(),
+            )
+        })
     }
 
     pub fn delete_thread(&self, id: acp::SessionId) -> Task<Result<()>> {
@@ -572,11 +752,11 @@ mod tests {
         );
 
         database
-            .save_thread(older_id.clone(), older_thread)
+            .save_thread(older_id.clone(), older_thread, ZED_AGENT_NAME, None, None)
             .await
             .unwrap();
         database
-            .save_thread(newer_id.clone(), newer_thread)
+            .save_thread(newer_id.clone(), newer_thread, ZED_AGENT_NAME, None, None)
             .await
             .unwrap();
 
@@ -601,11 +781,11 @@ mod tests {
         );
 
         database
-            .save_thread(thread_id.clone(), original_thread)
+            .save_thread(thread_id.clone(), original_thread, ZED_AGENT_NAME, None, None)
             .await
             .unwrap();
         database
-            .save_thread(thread_id.clone(), updated_thread)
+            .save_thread(thread_id.clone(), updated_thread, ZED_AGENT_NAME, None, None)
             .await
             .unwrap();
 

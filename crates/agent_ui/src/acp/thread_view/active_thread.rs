@@ -1147,7 +1147,7 @@ impl AcpThreadView {
             EditorEvent::Blurred => {
                 if title_editor.read(cx).text(cx).is_empty() {
                     title_editor.update(cx, |editor, cx| {
-                        editor.set_text("New Thread", window, cx);
+                        editor.set_text(DEFAULT_THREAD_TITLE, window, cx);
                     });
                 }
             }
@@ -1463,7 +1463,7 @@ impl AcpThreadView {
 
             thread_store
                 .update(&mut cx.clone(), |store, cx| {
-                    store.save_thread(session_id.clone(), db_thread, cx)
+                    store.save_thread(session_id.clone(), db_thread, None, None, None, cx)
                 })
                 .await?;
 
@@ -1473,6 +1473,7 @@ impl AcpThreadView {
                 title: Some(format!("🔗 {}", response.title).into()),
                 updated_at: Some(chrono::Utc::now()),
                 meta: None,
+                agent_name: Some(agent::ZED_AGENT_NAME.into()),
             };
 
             this.update_in(cx, |this, window, cx| {
@@ -7026,6 +7027,7 @@ pub(crate) fn open_link(
                                 title: Some(name.into()),
                                 updated_at: None,
                                 meta: None,
+                                agent_name: Some(agent::ZED_AGENT_NAME.into()),
                             },
                             window,
                             cx,

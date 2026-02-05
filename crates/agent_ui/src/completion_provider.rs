@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use crate::acp::AcpThreadHistory;
-use acp_thread::{AgentSessionInfo, MentionUri};
+use acp_thread::{AgentSessionInfo, DEFAULT_THREAD_TITLE, MentionUri};
 use anyhow::Result;
 use editor::{
     CompletionProvider, Editor, ExcerptId, code_context_menus::COMPLETION_MENU_MAX_WIDTH,
@@ -175,7 +175,7 @@ fn session_title(session: &AgentSessionInfo) -> SharedString {
         .title
         .clone()
         .filter(|title| !title.is_empty())
-        .unwrap_or_else(|| SharedString::new_static("New Thread"))
+        .unwrap_or_else(|| SharedString::new_static(DEFAULT_THREAD_TITLE))
 }
 
 #[derive(Debug, Clone)]

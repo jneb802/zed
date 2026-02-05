@@ -1,8 +1,8 @@
 use acp_thread::{
     AcpThread, AcpThreadEvent, AgentSessionInfo, AgentThreadEntry, AssistantMessage,
-    AssistantMessageChunk, AuthRequired, LoadError, MentionUri, PermissionOptionChoice,
-    PermissionOptions, RetryStatus, ThreadStatus, ToolCall, ToolCallContent, ToolCallStatus,
-    UserMessageId,
+    AssistantMessageChunk, AuthRequired, DEFAULT_THREAD_TITLE, LoadError, MentionUri,
+    PermissionOptionChoice, PermissionOptions, RetryStatus, ThreadStatus, ToolCall, ToolCallContent,
+    ToolCallStatus, UserMessageId,
 };
 use acp_thread::{AgentConnection, Plan};
 use action_log::{ActionLog, ActionLogTelemetry};
@@ -840,7 +840,7 @@ impl AcpServerView {
 
     pub fn title(&self, cx: &App) -> SharedString {
         match &self.server_state {
-            ServerState::Connected(_) => "New Thread".into(),
+            ServerState::Connected(_) => DEFAULT_THREAD_TITLE.into(),
             ServerState::Loading(loading_view) => loading_view.read(cx).title.clone(),
             ServerState::LoadError(error) => match error {
                 LoadError::Unsupported { .. } => format!("Upgrade {}", self.agent.name()).into(),
@@ -2844,6 +2844,10 @@ pub(crate) mod tests {
             "resume-only".into()
         }
 
+        fn agent_name(&self) -> SharedString {
+            "resume-only".into()
+        }
+
         fn new_thread(
             self: Rc<Self>,
             project: Entity<Project>,
@@ -2937,6 +2941,10 @@ pub(crate) mod tests {
             "saboteur".into()
         }
 
+        fn agent_name(&self) -> SharedString {
+            "saboteur".into()
+        }
+
         fn new_thread(
             self: Rc<Self>,
             project: Entity<Project>,
@@ -2998,6 +3006,10 @@ pub(crate) mod tests {
 
     impl AgentConnection for RefusalAgentConnection {
         fn telemetry_id(&self) -> SharedString {
+            "refusal".into()
+        }
+
+        fn agent_name(&self) -> SharedString {
             "refusal".into()
         }
 

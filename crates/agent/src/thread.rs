@@ -6,7 +6,7 @@ use crate::{
     SystemPromptTemplate, Template, Templates, TerminalTool, ThinkingTool, ToolPermissionDecision,
     WebSearchTool, decide_permission_from_settings,
 };
-use acp_thread::{MentionUri, UserMessageId};
+use acp_thread::{DEFAULT_THREAD_TITLE, MentionUri, UserMessageId};
 use action_log::ActionLog;
 use feature_flags::{FeatureFlagAppExt as _, SubagentsFeatureFlag};
 
@@ -2075,7 +2075,7 @@ impl Thread {
     }
 
     pub fn title(&self) -> SharedString {
-        self.title.clone().unwrap_or("New Thread".into())
+        self.title.clone().unwrap_or(DEFAULT_THREAD_TITLE.into())
     }
 
     pub fn is_generating_summary(&self) -> bool {

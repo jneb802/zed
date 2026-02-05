@@ -1,23 +1,26 @@
 use crate::acp::AcpServerView;
 use crate::{AgentPanel, RemoveHistory, RemoveSelectedThread};
-use acp_thread::{AgentSessionInfo, AgentSessionList, AgentSessionListRequest, SessionListUpdate};
+use acp_thread::{
+    AgentSessionInfo, AgentSessionList, AgentSessionListRequest, DEFAULT_THREAD_TITLE,
+    SessionListUpdate,
+};
 use agent_client_protocol as acp;
 use chrono::{Datelike as _, Local, NaiveDate, TimeDelta, Utc};
 use editor::{Editor, EditorEvent};
 use fuzzy::StringMatchCandidate;
 use gpui::{
     App, Entity, EventEmitter, FocusHandle, Focusable, ScrollStrategy, Task,
-    UniformListScrollHandle, WeakEntity, Window, uniform_list,
+    UniformListScrollHandle, WeakEntity, Window, svg, uniform_list,
 };
 use std::{fmt::Display, ops::Range, rc::Rc};
 use text::Bias;
 use time::{OffsetDateTime, UtcOffset};
 use ui::{
-    ElementId, HighlightedLabel, IconButtonShape, ListItem, ListItemSpacing, Tab, Tooltip,
+    ElementId, HighlightedLabel, Icon, IconButtonShape, ListItem, ListItemSpacing, Tab, Tooltip,
     WithScrollbar, prelude::*,
 };
 
-const DEFAULT_TITLE: &SharedString = &SharedString::new_static("New Thread");
+const DEFAULT_TITLE: &SharedString = &SharedString::new_static(DEFAULT_THREAD_TITLE);
 
 fn thread_title(entry: &AgentSessionInfo) -> &SharedString {
     entry
@@ -656,9 +659,20 @@ impl AcpThreadHistory {
                             .gap_2()
                             .justify_between()
                             .child(
-                                HighlightedLabel::new(thread_title(entry), highlight_positions)
-                                    .size(LabelSize::Small)
-                                    .truncate(),
+                                h_flex()
+                                    .gap_2()
+                                    .child(
+                                        Icon::new(crate::icon_for_agent_name(
+                                            entry.agent_name.as_deref().map(|s| s.as_ref()),
+                                        ))
+                                        .color(Color::Muted)
+                                        .size(IconSize::Small),
+                                    )
+                                    .child(
+                                        HighlightedLabel::new(thread_title(entry), highlight_positions)
+                                            .size(LabelSize::Small)
+                                            .truncate(),
+                                    ),
                             )
                             .child(
                                 Label::new(display_text)
@@ -847,6 +861,7 @@ pub struct AcpHistoryEntryElement {
     selected: bool,
     hovered: bool,
     supports_delete: bool,
+    custom_icon_path: Option<SharedString>,
     on_hover: Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>,
 }
 
@@ -858,6 +873,7 @@ impl AcpHistoryEntryElement {
             selected: false,
             hovered: false,
             supports_delete: false,
+            custom_icon_path: None,
             on_hover: Box::new(|_, _, _| {}),
         }
     }
@@ -869,6 +885,11 @@ impl AcpHistoryEntryElement {
 
     pub fn hovered(mut self, hovered: bool) -> Self {
         self.hovered = hovered;
+        self
+    }
+
+    pub fn custom_icon_path(mut self, path: Option<SharedString>) -> Self {
+        self.custom_icon_path = path;
         self
     }
 
@@ -901,6 +922,21 @@ impl RenderOnce for AcpHistoryEntryElement {
             })
             .unwrap_or_else(|| "Unknown".to_string());
 
+        let agent_icon = if let Some(icon_path) = &self.custom_icon_path {
+            svg()
+                .path(icon_path.clone())
+                .size(IconSize::Small.rems())
+                .text_color(_cx.theme().colors().icon_muted)
+                .into_any_element()
+        } else {
+            Icon::new(crate::icon_for_agent_name(
+                self.entry.agent_name.as_deref().map(|s| s.as_ref()),
+            ))
+            .color(Color::Muted)
+            .size(IconSize::Small)
+            .into_any_element()
+        };
+
         ListItem::new(id)
             .rounded()
             .toggle_state(self.selected)
@@ -910,7 +946,12 @@ impl RenderOnce for AcpHistoryEntryElement {
                     .w_full()
                     .gap_2()
                     .justify_between()
-                    .child(Label::new(title).size(LabelSize::Small).truncate())
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(agent_icon)
+                            .child(Label::new(title).size(LabelSize::Small).truncate()),
+                    )
                     .child(
                         Label::new(formatted_time)
                             .color(Color::Muted)
@@ -1115,6 +1156,7 @@ mod tests {
             title: Some("Original Title".into()),
             updated_at: None,
             meta: None,
+            agent_name: None,
         }];
         let session_list = Rc::new(TestSessionList::new(sessions));
 
@@ -1151,6 +1193,7 @@ mod tests {
             title: Some("Original Title".into()),
             updated_at: None,
             meta: None,
+            agent_name: None,
         }];
         let session_list = Rc::new(TestSessionList::new(sessions));
 
@@ -1184,6 +1227,7 @@ mod tests {
             title: Some("Original Title".into()),
             updated_at: None,
             meta: None,
+            agent_name: None,
         }];
         let session_list = Rc::new(TestSessionList::new(sessions));
 
@@ -1220,6 +1264,7 @@ mod tests {
             title: None,
             updated_at: None,
             meta: None,
+            agent_name: None,
         }];
         let session_list = Rc::new(TestSessionList::new(sessions));
 
@@ -1260,6 +1305,7 @@ mod tests {
             title: Some("Server Title".into()),
             updated_at: None,
             meta: None,
+            agent_name: None,
         }];
         let session_list = Rc::new(TestSessionList::new(sessions));
 
@@ -1297,6 +1343,7 @@ mod tests {
             title: Some("Original".into()),
             updated_at: None,
             meta: None,
+            agent_name: None,
         }];
         let session_list = Rc::new(TestSessionList::new(sessions));
 

@@ -1,6 +1,6 @@
 use std::{ops::Range, path::Path, rc::Rc, sync::Arc, time::Duration};
 
-use acp_thread::{AcpThread, AgentSessionInfo};
+use acp_thread::{AcpThread, AgentSessionInfo, DEFAULT_THREAD_TITLE};
 use agent::{ContextServerRegistry, SharedThread, ThreadStore};
 use agent_client_protocol as acp;
 use agent_servers::AgentServer;
@@ -79,7 +79,6 @@ use zed_actions::{
 
 const AGENT_PANEL_KEY: &str = "agent_panel";
 const RECENTLY_UPDATED_MENU_LIMIT: usize = 6;
-const DEFAULT_THREAD_TITLE: &str = "New Thread";
 
 #[derive(Serialize, Deserialize, Debug)]
 struct SerializedAgentPanel {
@@ -291,7 +290,8 @@ impl AgentType {
 
     fn icon(&self) -> Option<IconName> {
         match self {
-            Self::NativeAgent | Self::TextThread => None,
+            Self::NativeAgent => Some(IconName::AiZed),
+            Self::TextThread => Some(IconName::TextThread),
             Self::Gemini => Some(IconName::AiGemini),
             Self::ClaudeCode => Some(IconName::AiClaude),
             Self::Codex => Some(IconName::AiOpenAi),
@@ -699,13 +699,12 @@ impl AgentPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.external_thread(
-            Some(crate::ExternalAgent::NativeAgent),
-            Some(thread),
-            None,
-            window,
-            cx,
-        );
+        let external_agent = thread
+            .agent_name
+            .as_ref()
+            .map(|name| crate::ExternalAgent::from_agent_name(name))
+            .unwrap_or(crate::ExternalAgent::NativeAgent);
+        self.external_thread(Some(external_agent), Some(thread), None, window, cx);
     }
 
     pub(crate) fn context_server_registry(&self) -> &Entity<ContextServerRegistry> {
@@ -1338,7 +1337,7 @@ impl AgentPanel {
         cx.spawn_in(window, async move |this, cx| {
             thread_store
                 .update(&mut cx.clone(), |store, cx| {
-                    store.save_thread(session_id.clone(), db_thread, cx)
+                    store.save_thread(session_id.clone(), db_thread, None, None, None, cx)
                 })
                 .await?;
 
@@ -1348,6 +1347,7 @@ impl AgentPanel {
                 title: Some(title),
                 updated_at: Some(chrono::Utc::now()),
                 meta: None,
+                agent_name: Some(agent::ZED_AGENT_NAME.into()),
             };
 
             this.update_in(cx, |this, window, cx| {
@@ -1508,18 +1508,25 @@ impl AgentPanel {
                         .cloned()
                         .unwrap_or_else(|| SharedString::new_static(DEFAULT_THREAD_TITLE));
 
-                    menu = menu.entry(title, None, {
-                        let panel = panel.downgrade();
-                        let entry = entry.clone();
-                        move |window, cx| {
-                            let entry = entry.clone();
-                            panel
-                                .update(cx, move |this, cx| {
-                                    this.load_agent_thread(entry.clone(), window, cx);
-                                })
-                                .ok();
-                        }
-                    });
+                    let icon =
+                        crate::icon_for_agent_name(entry.agent_name.as_deref().map(|s| s.as_ref()));
+
+                    menu = menu.item(
+                        ContextMenuEntry::new(title)
+                            .icon(icon)
+                            .handler({
+                                let panel = panel.downgrade();
+                                let entry = entry.clone();
+                                move |window, cx| {
+                                    let entry = entry.clone();
+                                    panel
+                                        .update(cx, move |this, cx| {
+                                            this.load_agent_thread(entry.clone(), window, cx);
+                                        })
+                                        .ok();
+                                }
+                            }),
+                    );
                 }
             }
             HistoryKind::TextThreads => {
@@ -1672,9 +1679,12 @@ impl AgentPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(agent) = self.selected_external_agent() else {
-            return;
-        };
+        let agent = thread
+            .agent_name
+            .as_ref()
+            .map(|name| crate::ExternalAgent::from_agent_name(name))
+            .or_else(|| self.selected_external_agent())
+            .unwrap_or(crate::ExternalAgent::NativeAgent);
         self.external_thread(Some(agent), Some(thread), None, window, cx);
     }
 

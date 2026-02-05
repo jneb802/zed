@@ -1,4 +1,4 @@
-use crate::{DbThread, DbThreadMetadata, ThreadsDatabase};
+use crate::{DbThread, DbThreadMetadata, ThreadsDatabase, ZED_AGENT_NAME};
 use agent_client_protocol as acp;
 use anyhow::{Result, anyhow};
 use gpui::{App, Context, Entity, Global, Task, prelude::*};
@@ -78,12 +78,26 @@ impl ThreadStore {
         &mut self,
         id: acp::SessionId,
         thread: crate::DbThread,
+        agent_name: Option<&str>,
+        agent_version: Option<&str>,
+        agent_provider_id: Option<&str>,
         cx: &mut Context<Self>,
     ) -> Task<Result<()>> {
         let database_future = ThreadsDatabase::connect(cx);
+        let agent_name = agent_name.unwrap_or(ZED_AGENT_NAME).to_string();
+        let agent_version = agent_version.map(|s| s.to_string());
+        let agent_provider_id = agent_provider_id.map(|s| s.to_string());
         cx.spawn(async move |this, cx| {
             let database = database_future.await.map_err(|err| anyhow!(err))?;
-            database.save_thread(id, thread).await?;
+            database
+                .save_thread(
+                    id,
+                    thread,
+                    &agent_name,
+                    agent_version.as_deref(),
+                    agent_provider_id.as_deref(),
+                )
+                .await?;
             this.update(cx, |this, cx| this.reload(cx))
         })
     }
@@ -177,12 +191,12 @@ mod tests {
         );
 
         let save_older = thread_store.update(cx, |store, cx| {
-            store.save_thread(older_id.clone(), older_thread, cx)
+            store.save_thread(older_id.clone(), older_thread, None, None, None, cx)
         });
         save_older.await.unwrap();
 
         let save_newer = thread_store.update(cx, |store, cx| {
-            store.save_thread(newer_id.clone(), newer_thread, cx)
+            store.save_thread(newer_id.clone(), newer_thread, None, None, None, cx)
         });
         save_newer.await.unwrap();
 
@@ -206,7 +220,7 @@ mod tests {
         );
 
         let save_task =
-            thread_store.update(cx, |store, cx| store.save_thread(thread_id, thread, cx));
+            thread_store.update(cx, |store, cx| store.save_thread(thread_id, thread, None, None, None, cx));
         save_task.await.unwrap();
 
         cx.run_until_parked();
@@ -237,11 +251,11 @@ mod tests {
         );
 
         let save_first = thread_store.update(cx, |store, cx| {
-            store.save_thread(first_id.clone(), first_thread, cx)
+            store.save_thread(first_id.clone(), first_thread, None, None, None, cx)
         });
         save_first.await.unwrap();
         let save_second = thread_store.update(cx, |store, cx| {
-            store.save_thread(second_id.clone(), second_thread, cx)
+            store.save_thread(second_id.clone(), second_thread, None, None, None, cx)
         });
         save_second.await.unwrap();
         cx.run_until_parked();
@@ -274,11 +288,11 @@ mod tests {
         );
 
         let save_first = thread_store.update(cx, |store, cx| {
-            store.save_thread(first_id.clone(), first_thread, cx)
+            store.save_thread(first_id.clone(), first_thread, None, None, None, cx)
         });
         save_first.await.unwrap();
         let save_second = thread_store.update(cx, |store, cx| {
-            store.save_thread(second_id.clone(), second_thread, cx)
+            store.save_thread(second_id.clone(), second_thread, None, None, None, cx)
         });
         save_second.await.unwrap();
         cx.run_until_parked();
@@ -288,7 +302,7 @@ mod tests {
             Utc.with_ymd_and_hms(2024, 1, 3, 0, 0, 0).unwrap(),
         );
         let update_task = thread_store.update(cx, |store, cx| {
-            store.save_thread(first_id.clone(), updated_first, cx)
+            store.save_thread(first_id.clone(), updated_first, None, None, None, cx)
         });
         update_task.await.unwrap();
         cx.run_until_parked();

@@ -28,6 +28,14 @@ impl UserMessageId {
 }
 
 pub trait AgentConnection {
+    /// Returns the name of this agent for identification in the database and UI.
+    ///
+    /// This is used for:
+    /// - Database storage: identifying which agent created a thread
+    /// - UI routing: loading threads back into the correct agent
+    /// - History display: showing agent icons
+    fn agent_name(&self) -> SharedString;
+
     fn telemetry_id(&self) -> SharedString;
 
     fn new_thread(
@@ -231,6 +239,7 @@ pub struct AgentSessionInfo {
     pub title: Option<SharedString>,
     pub updated_at: Option<DateTime<Utc>>,
     pub meta: Option<acp::Meta>,
+    pub agent_name: Option<SharedString>,
 }
 
 impl AgentSessionInfo {
@@ -241,6 +250,7 @@ impl AgentSessionInfo {
             title: None,
             updated_at: None,
             meta: None,
+            agent_name: None,
         }
     }
 }
@@ -581,6 +591,10 @@ mod test_support {
     }
 
     impl AgentConnection for StubAgentConnection {
+        fn agent_name(&self) -> SharedString {
+            "stub".into()
+        }
+
         fn telemetry_id(&self) -> SharedString {
             "stub".into()
         }
